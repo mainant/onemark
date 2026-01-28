@@ -2,7 +2,7 @@
   "name": "onemark",
   "displayName": "onemark",
   "description": "marker for vscode",
-  "version": "0.0.1",
+  "version": "1.0.0",
   "engines": {
     "vscode": "^1.107.0"
   },
@@ -17,64 +17,116 @@
         "title": "Onemark",
         "order": 0,
         "properties": {
-          "onemark.visibleMark": {
-            "order": 0,
-            "type": "boolean",
-            "default": true,
-            "description": "Visibly show the mark."
-          },
           "onemark.markColor": {
-            "order": 1,
+            "order": 0,
             "type": "string",
             "default": "#DE770D",
-            "description": "Color used for visible mark."
+            "description": "Color used for mark."
           },
           "onemark.consume": {
-            "order": 2,
+            "order": 1,
             "type": "boolean",
             "default": false,
-            "description": "Automatically delete mark after goto or select commands."
+            "description": "Automatically unset mark after command."
           }
         }
       }
     ],
     "commands": [
       {
-        "command": "onemark.place",
-        "title": "Place Mark"
+        "command": "onemark.set",
+        "title": "Onemark: Set"
       },
       {
-        "command": "onemark.delete",
-        "title": "Delete Mark"
+        "command": "onemark.unset",
+        "title": "Onemark: Unset",
+        "enablement": "onemark.hasMark"
       },
       {
-        "command": "onemark.select",
-        "title": "Select to Mark"
+        "command": "onemark.swap",
+        "title": "Onemark: Swap",
+        "enablement": "onemark.hasMark"
       },
       {
         "command": "onemark.goto",
-        "title": "Go to Mark"
+        "title": "Onemark: Goto",
+        "enablement": "onemark.hasMark"
       },
       {
-        "command": "onemark.toggle",
-        "title": "Toggle Mark"
+        "command": "onemark.select",
+        "title": "Onemark: Select",
+        "enablement": "onemark.hasMark"
+      },
+      {
+        "command": "onemark.copy",
+        "title": "Onemark: Copy",
+        "enablement": "onemark.hasMark"
+      },
+      {
+        "command": "onemark.cut",
+        "title": "Onemark: Cut",
+        "enablement": "onemark.hasMark"
+      },
+      {
+        "command": "onemark.kill",
+        "title": "Onemark: Kill",
+        "enablement": "onemark.hasMark"
+      },
+      {
+        "command": "onemark.replace",
+        "title": "Onemark: Replace",
+        "enablement": "onemark.hasMark"
+      },
+      {
+        "command": "onemark.toggleConsumeMode",
+        "title": "Onemark: Toggle consume mode"
       }
     ],
     "keybindings":[
       {
-        "command": "onemark.toggle",
-        "key": "ctrl+m",
+        "command": "onemark.set",
+        "key": "ctrl+space",
         "when": "editorTextFocus"
+      },
+      {
+        "command": "onemark.unset",
+        "key": "alt+m",
+        "when": "editorTextFocus && onemark.hasMark"
+      },
+      {
+        "command": "onemark.swap",
+        "key": "ctrl+m",
+        "when": "editorTextFocus && onemark.hasMark"
       },
       {
         "command": "onemark.goto",
-        "key": "ctrl+alt+m",
-        "when": "editorTextFocus"
+        "key": "ctrl+shift+m",
+        "when": "editorTextFocus && onemark.hasMark"
       },
       {
         "command": "onemark.select",
-        "key": "ctrl+shift+m",
-        "when": "editorTextFocus"
+        "key": "ctrl+a",
+        "when": "editorTextFocus && onemark.hasMark && !editor.hasSelection"
+      },
+      {
+        "command": "onemark.copy",
+        "key": "ctrl+c",
+        "when": "editorTextFocus && onemark.hasMark && !editor.hasSelection"
+      },
+      {
+        "command": "onemark.cut",
+        "key": "ctrl+x",
+        "when": "editorTextFocus && onemark.hasMark && !editor.hasSelection"
+      },
+      {
+        "command": "onemark.kill",
+        "key": "ctrl+d",
+        "when": "editorTextFocus && onemark.hasMark && !editor.hasSelection"
+      },
+      {
+        "command": "onemark.replace",
+        "key": "ctrl+shift+v",
+        "when": "editorTextFocus && onemark.hasMark && !editor.hasSelection"
       }
     ]
   },

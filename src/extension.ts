@@ -1,84 +1,41 @@
 import * as vscode from 'vscode';
 
-const DEFAULT_COLOR = '#DE770D';
-
 let markDecoration: vscode.TextEditorDecorationType;
+let eolDecoration: vscode.TextEditorDecorationType;
 let consumeMark: boolean = false;
-let visibleMark: boolean = false;
 
 let markers: Map<vscode.TextDocument, vscode.Position> = new Map();
 
 export function activate(context: vscode.ExtensionContext) {
-    console.log('onemark activated');
+    registerCmd(context, 'onemark.set', cmdSet);
+    registerCmd(context, 'onemark.unset', cmdUnset);
+    registerCmd(context, 'onemark.swap', cmdSwap);
+    registerCmd(context, 'onemark.goto', cmdGoto);
+    registerCmd(context, 'onemark.select', cmdSelect);
+    registerCmd(context, 'onemark.copy', cmdCopy);
+    registerCmd(context, 'onemark.cut', cmdCut);
+    registerCmd(context, 'onemark.kill', cmdKill);
+    registerCmd(context, 'onemark.replace', cmdReplace);
+    registerCmd(context, 'onemark.toggleConsumeMode', cmdToggleConsumeMode);
 
-    const cmd_place = vscode.commands.registerCommand('onemark.place', () => {
-        const editor = vscode.window.activeTextEditor;
-        if (!editor) return;
-
-        console.log('onemark.place called');
-        placeMark(editor);
-    });
-
-    const cmd_delete = vscode.commands.registerCommand('onemark.delete', () => {
-        const editor = vscode.window.activeTextEditor;
-        if (!editor) return;
-
-        console.log('onemark.delete called');
-        deleteMark(editor);
-    });
-
-    const cmd_goto = vscode.commands.registerCommand('onemark.goto', () => {
-        const editor = vscode.window.activeTextEditor;
-        if (!editor) return;
-
-        console.log('onemark.goto called');
-        gotoMark(editor);
-    });
-
-    const cmd_select = vscode.commands.registerCommand('onemark.select', () => {
-        const editor = vscode.window.activeTextEditor;
-        if (!editor) return;
-
-        console.log('onemark.select called');
-        selectMark(editor);
-    });
-
-    const cmd_toggle = vscode.commands.registerCommand('onemark.toggle', () => {
-        const editor = vscode.window.activeTextEditor;
-        if (!editor) return;
-
-        console.log('onemark.toggle called');
-        toggleMark(editor);
-    });
-
-    const event_onDidChangeTextDocument = vscode.workspace.onDidChangeTextDocument(e => {
+    const event_onDidChangeTextDocument = vscode.workspace.onDidChangeTextDocument(async (e) => {
         const editor = vscode.window.activeTextEditor;
         if (!editor || e.document !== editor.document) return;
 
-        console.log('onDidChangeTextDocument');
-        redrawMark(editor);
+        await updateMark(editor);
     });
 
-    const event_onDidChangeActiveTextEditor = vscode.window.onDidChangeActiveTextEditor(editor => {
+    const event_onDidChangeActiveTextEditor = vscode.window.onDidChangeActiveTextEditor(async (editor) => {
         if (!editor) return;
 
-        console.log('onDidChangeActiveTextEditor');
-        redrawMark(editor);
+        await updateMark(editor);
     });
 
-    const event_onDidChangeConfiguration = vscode.workspace.onDidChangeConfiguration(event => {
-        if (!event.affectsConfiguration('onemark')) return;
+    const event_onDidChangeConfiguration = vscode.workspace.onDidChangeConfiguration((e) => {
+        if (!e.affectsConfiguration('onemark')) return;
 
-        console.log('onDidChangeConfiguration');
         updateConfig();
     });
-
-
-    context.subscriptions.push(cmd_place);
-    context.subscriptions.push(cmd_delete);
-    context.subscriptions.push(cmd_goto);
-    context.subscriptions.push(cmd_select);
-    context.subscriptions.push(cmd_toggle);
 
     context.subscriptions.push(event_onDidChangeTextDocument);
     context.subscriptions.push(event_onDidChangeActiveTextEditor);
@@ -87,58 +44,100 @@ export function activate(context: vscode.ExtensionContext) {
     updateConfig();
 }
 
-export function deactivate() {
-    console.log('onemark deactivated');
+function registerCmd(context: vscode.ExtensionContext, name: string, func: (editor: vscode.TextEditor) => Promise<void>): void {
+    const cmd = vscode.commands.registerCommand(name, async () => {
+        const editor = vscode.window.activeTextEditor;
+        if (!editor) return;
+
+        console.log(`[onemark] invoke command: ${name}`);
+        await func(editor);
+    });
+
+    context.subscriptions.push(cmd);
 }
 
 function updateConfig() {
     const config = vscode.workspace.getConfiguration('onemark');
 
-    visibleMark = config.get<boolean>('visibleMark', true);
-    consumeMark = config.get<boolean>('consume', false);
+    consumeMark = config.get('consume') as boolean;
+    const markColor = config.get<string>('markColor');
 
-    const markColor = config.get<string>('markColor', DEFAULT_COLOR);
     if (markDecoration) markDecoration.dispose();
+    if (eolDecoration) eolDecoration.dispose();
+
     markDecoration = vscode.window.createTextEditorDecorationType({
+        border: '1px solid',
         borderColor: markColor,
-        borderStyle: 'solid',
-        borderWidth: '0px 2px 0px 0px',
+        backgroundColor: `rgb(from ${markColor} r g b / 0.2)`,
 
         rangeBehavior: vscode.DecorationRangeBehavior.ClosedClosed
     });
 
-    vscode.window.visibleTextEditors.forEach(e => {
-        e.setDecorations(markDecoration, []);
-        redrawMark(e);
+    eolDecoration = vscode.window.createTextEditorDecorationType({
+        after: {
+            contentText: '\u00A0',
+            border: '1px solid',
+            borderColor: markColor,
+            backgroundColor: `rgb(from ${markColor} r g b / 0.2)`
+        },
+
+        rangeBehavior: vscode.DecorationRangeBehavior.ClosedClosed
+    });
+
+    vscode.window.visibleTextEditors.forEach(async (editor) => {
+        editor.setDecorations(markDecoration, []);
+        editor.setDecorations(eolDecoration, []);
+        await updateMark(editor);
     });
 }
 
-function redrawMark(editor: vscode.TextEditor) {
+async function updateMark(editor: vscode.TextEditor) {
     const markPosition = markers.get(editor.document);
-    if (!markPosition) return;
+    if (!markPosition) {
+        editor.setDecorations(markDecoration, []);
+        editor.setDecorations(eolDecoration, []);
+        await vscode.commands.executeCommand('setContext', 'onemark.hasMark', false);
+        return;
+    }
+
+    await vscode.commands.executeCommand('setContext', 'onemark.hasMark', true);
 
     const line = Math.min(markPosition.line, editor.document.lineCount - 1);
     const character = markPosition.character;
-    const pos = new vscode.Position(line, character);
-    const range = new vscode.Range(pos, pos);
+    const pos = editor.document.validatePosition(new vscode.Position(line, character));
+    const nextcPos = editor.document.validatePosition(new vscode.Position(pos.line, pos.character+1));
+    const range = new vscode.Range(pos, nextcPos);
 
-    if (visibleMark) {
+    if (range.isEmpty) {
+        editor.setDecorations(markDecoration, []);
+        editor.setDecorations(eolDecoration, [range]);
+    } else {
+        editor.setDecorations(eolDecoration, []);
         editor.setDecorations(markDecoration, [range]);
     }
 }
 
-function placeMark(editor: vscode.TextEditor) {
+async function cmdSet(editor: vscode.TextEditor): Promise<void> {
     markers.set(editor.document, editor.selection.active);
-    redrawMark(editor);
+    await updateMark(editor);
 }
 
-function deleteMark(editor: vscode.TextEditor) {
-    if (markers.delete(editor.document)) {
-        editor.setDecorations(markDecoration, []);
-    }
+async function cmdUnset(editor: vscode.TextEditor): Promise<void> {
+    markers.delete(editor.document);
+    await updateMark(editor);
 }
 
-function gotoMark(editor: vscode.TextEditor) {
+async function cmdSwap(editor: vscode.TextEditor): Promise<void> {
+    const markPosition = markers.get(editor.document);
+    if (!markPosition) return;
+
+    await cmdSet(editor);
+
+    editor.selection = new vscode.Selection(markPosition, markPosition);
+    editor.revealRange(editor.selection, vscode.TextEditorRevealType.Default);
+}
+
+async function cmdGoto(editor: vscode.TextEditor): Promise<void> {
     const markPosition = markers.get(editor.document);
     if (!markPosition) return;
 
@@ -146,11 +145,11 @@ function gotoMark(editor: vscode.TextEditor) {
     editor.revealRange(editor.selection, vscode.TextEditorRevealType.Default);
 
     if (consumeMark) {
-        deleteMark(editor);
+        await cmdUnset(editor);
     }
 }
 
-function selectMark(editor: vscode.TextEditor) {
+async function cmdSelect(editor: vscode.TextEditor): Promise<void> {
     const markPosition = markers.get(editor.document);
     if (!markPosition) return;
 
@@ -158,15 +157,87 @@ function selectMark(editor: vscode.TextEditor) {
     editor.revealRange(editor.selection, vscode.TextEditorRevealType.Default);
 
     if (consumeMark) {
-        deleteMark(editor);
+        await cmdUnset(editor);
     }
 }
 
-function toggleMark(editor: vscode.TextEditor) {
+async function cmdCopy(editor: vscode.TextEditor): Promise<void> {
     const markPosition = markers.get(editor.document);
-    if (markPosition && markPosition.isEqual(editor.selection.active)) {
-        deleteMark(editor);
-    } else {
-        placeMark(editor);
+    if (!markPosition) return;
+
+    const selection = new vscode.Range(editor.selection.active, markPosition);
+    const text = editor.document.getText(selection);
+
+    await vscode.env.clipboard.writeText(text);
+
+    if (consumeMark) {
+        await cmdUnset(editor);
     }
+}
+
+async function cmdCut(editor: vscode.TextEditor): Promise<void> {
+    const markPosition = markers.get(editor.document);
+    if (!markPosition) return;
+
+    const selection = new vscode.Range(editor.selection.active, markPosition);
+    const text = editor.document.getText(selection);
+
+    // NOTE(ant): This has to come before editor.edit() because we want instant feedback
+    //            when consuming mark. The inverse operation comes after because we need
+    //            to wait for the cursor to reposition before resetting mark.
+    if (consumeMark) {
+        await cmdUnset(editor);
+    }
+
+    vscode.env.clipboard.writeText(text);
+    await editor.edit((editBuilder) => {
+        editBuilder.delete(selection);
+    });
+
+    if (!consumeMark) {
+        await cmdSet(editor);
+    }
+}
+
+async function cmdKill(editor: vscode.TextEditor): Promise<void> {
+    const markPosition = markers.get(editor.document);
+    if (!markPosition) return;
+
+    const selection = new vscode.Range(editor.selection.active, markPosition);
+
+    if (consumeMark) {
+        await cmdUnset(editor);
+    }
+
+    await editor.edit((editBuilder) => {
+        editBuilder.delete(selection);
+    });
+
+    if (!consumeMark) {
+        await cmdSet(editor);
+    }
+}
+
+async function cmdReplace(editor: vscode.TextEditor): Promise<void> {
+    const markPosition = markers.get(editor.document);
+    if (!markPosition) return;
+
+    const selection = new vscode.Range(editor.selection.active, markPosition);
+    const clipboardText = await vscode.env.clipboard.readText();
+    if (clipboardText.length == 0) return;
+
+    if (consumeMark) {
+        await cmdUnset(editor);
+    }
+
+    editor.edit((editBuilder) => {
+        editBuilder.replace(selection, clipboardText);
+    });
+}
+
+async function cmdToggleConsumeMode(editor: vscode.TextEditor): Promise<void> {
+    const config = vscode.workspace.getConfiguration('onemark');
+
+    consumeMark = !consumeMark;
+    await config.update('consume', consumeMark, true);
 }
